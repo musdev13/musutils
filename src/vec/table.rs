@@ -6,8 +6,13 @@ fn width_of(s: &str) -> usize {
     s.chars().count()
 }
 
+/// Replaces characters that would break a row or its alignment.
+fn one_line(s: &str) -> String {
+    s.replace(['\n', '\r', '\t'], " ")
+}
+
 fn value_to_string(v: &Value) -> String {
-    super::compact::compact_json_value(v, 64)
+    one_line(&super::compact::compact_json_value(v, 64))
 }
 
 pub fn json_as_table(json_vec: &[Value]) -> Result<String, TableError> {
@@ -28,7 +33,7 @@ pub fn json_as_table(json_vec: &[Value]) -> Result<String, TableError> {
         return Err(TableError::NoFields);
     }
 
-    let mut widths: Vec<usize> = keys.iter().map(|k| width_of(k)).collect();
+    let mut widths: Vec<usize> = keys.iter().map(|k| width_of(&one_line(k))).collect();
     for value in json_vec {
         if let Some(obj) = value.as_object() {
             for (i, k) in keys.iter().enumerate() {
@@ -61,7 +66,7 @@ pub fn json_as_table(json_vec: &[Value]) -> Result<String, TableError> {
     let header = keys
         .iter()
         .enumerate()
-        .map(|(i, k)| pad(k, widths[i]))
+        .map(|(i, k)| pad(&one_line(k), widths[i]))
         .collect::<Vec<_>>()
         .join(" | ");
     let total_width = header.chars().count();

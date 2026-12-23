@@ -152,6 +152,7 @@ Cell rendering:
 
 - Every value goes through `compact_json_value(v, 64)`, so strings appear verbatim, arrays appear as `a, b, c` or `N items`, objects as `{N fields}`, `null` as `-`.
 - The result is truncated to 64 characters with `…`.
+- Line breaks and tabs in cells and headers are shown as spaces, so each object takes one line.
 
 Errors:
 
