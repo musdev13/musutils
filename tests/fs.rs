@@ -283,3 +283,21 @@ fn tilda_desir_alias_for_expand() {
 fn test_smoke() {
     musutils::fs::test();
 }
+
+#[cfg(unix)]
+#[test]
+fn write_atomic_keeps_the_mode_of_an_existing_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("fs_atomic_mode");
+    for mode in [0o600, 0o755] {
+        let file = dir.join(&format!("f{mode:o}"));
+        fs::write(&file, b"old").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
+        write_atomic(&file, b"new").unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"new");
+        assert_eq!(
+            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            mode
+        );
+    }
+}

@@ -258,6 +258,7 @@ write_atomic("config.json", b"{\"k\":1}")?;
 
 **Notes:**
 
+- On Unix, replacing an existing file keeps its permission bits. A new file gets the default mode (or `0o600` with `write_atomic_private`).
 - Atomicity is per-file. Writing from multiple processes to the same path uses the process ID to separate temporary files, but there is no locking.
 - On Windows, `std::fs::rename` fails if the destination exists. In that case `write_atomic` returns the error after removing the temporary file — it does not fall back to `copy`/`remove`.
 

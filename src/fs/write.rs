@@ -49,8 +49,30 @@ fn write_atomic_inner<P: AsRef<Path>, C: AsRef<[u8]>>(
     #[cfg(not(unix))]
     let _ = private;
 
+    // The rename replaces the destination, so its mode has to be carried over.
+    #[cfg(unix)]
+    let kept = if private {
+        None
+    } else {
+        std::fs::metadata(path)
+            .ok()
+            .filter(|meta| meta.is_file())
+            .map(|meta| meta.permissions())
+    };
+    #[cfg(unix)]
+    if let Some(permissions) = &kept {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        options.mode(permissions.mode() & 0o777);
+    }
+
     let mut file = options.open(&tmp_path)?;
     let write_res = (|| -> io::Result<()> {
+        // Best effort, as some filesystems refuse chmod. The umask can only
+        // have made the temporary file more restrictive than the original.
+        #[cfg(unix)]
+        if let Some(permissions) = kept {
+            let _ = file.set_permissions(permissions);
+        }
         file.write_all(content.as_ref())?;
         file.sync_all()?;
         Ok(())
