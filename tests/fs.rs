@@ -312,3 +312,28 @@ fn write_atomic_accepts_a_long_file_name() {
         assert_eq!(fs::read(&file).unwrap(), b"data");
     }
 }
+
+#[test]
+fn copy_dir_all_onto_itself_keeps_the_files() {
+    let dir = TempDir::new("fs_copy_self");
+    let src = dir.join("src");
+    fs::create_dir_all(src.join("sub")).unwrap();
+    fs::write(src.join("a.txt"), b"precious").unwrap();
+    for to in [src.clone(), src.join("sub").join(".."), src.join(".")] {
+        let err = copy_dir_all(&src, &to).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(fs::read(src.join("a.txt")).unwrap(), b"precious");
+    }
+}
+
+#[test]
+fn copy_dir_all_into_its_own_subdirectory_is_rejected() {
+    let dir = TempDir::new("fs_copy_nested");
+    let src = dir.join("src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(src.join("a.txt"), b"x").unwrap();
+    let to = src.join("backup").join("new");
+    let err = copy_dir_all(&src, &to).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(!src.join("backup").exists());
+}

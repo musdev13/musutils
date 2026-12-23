@@ -1,9 +1,18 @@
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub fn copy_dir_all<P: AsRef<Path>, Q: AsRef<Path>>(from: P, to: Q) -> io::Result<()> {
     let from = from.as_ref();
     let to = to.as_ref();
+
+    // Copying a file onto itself truncates it, and copying a directory into
+    // itself never ends.
+    if from.is_dir() && resolve(to)?.starts_with(std::fs::canonicalize(from)?) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "destination is the source directory or inside it",
+        ));
+    }
 
     std::fs::create_dir_all(to)?;
 
@@ -30,4 +39,17 @@ pub fn copy_dir_all<P: AsRef<Path>, Q: AsRef<Path>>(from: P, to: Q) -> io::Resul
     }
 
     Ok(())
+}
+
+/// Canonicalizes `path`, whose last components may not exist yet.
+fn resolve(path: &Path) -> io::Result<PathBuf> {
+    // Joined to "." because `absolute` rejects the empty path.
+    let path = std::path::absolute(Path::new(".").join(path))?;
+    for existing in path.ancestors() {
+        if let Ok(mut resolved) = std::fs::canonicalize(existing) {
+            resolved.extend(path.strip_prefix(existing).unwrap_or(Path::new("")));
+            return Ok(super::normalize::normalize(&resolved));
+        }
+    }
+    Ok(path)
 }
