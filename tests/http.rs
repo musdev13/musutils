@@ -447,3 +447,15 @@ async fn sha2_downloads() {
     .unwrap();
     assert_eq!(fs::read(file).unwrap(), b"hello");
 }
+
+#[tokio::test]
+async fn download_accepts_a_long_file_name() {
+    let dir = TempDir::new("httpv2_long_name");
+    let path = dir.join(&"a".repeat(250));
+    let srv = spawn_http_server(HttpConfig::ok_bytes(b"hello".to_vec(), 2));
+    download_to(srv.url.clone(), &path).await.unwrap();
+    download_to_sha1(srv.url, &path, HELLO_SHA1, 0)
+        .await
+        .unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"hello");
+}

@@ -35,13 +35,14 @@ pub(crate) fn temp_path_for(path: &Path) -> Result<PathBuf, HttpError> {
             "path has no file name",
         ))
     })?;
+    // Keep the temporary name within the usual 255-byte limit.
+    let name = file_name.to_string_lossy();
+    let mut end = name.len().min(200);
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
     let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let tmp_name = format!(
-        ".{}.part-{}-{}",
-        file_name.to_string_lossy(),
-        std::process::id(),
-        seq
-    );
+    let tmp_name = format!(".{}.part-{}-{}", &name[..end], std::process::id(), seq);
     Ok(path.with_file_name(tmp_name))
 }
 

@@ -301,3 +301,14 @@ fn write_atomic_keeps_the_mode_of_an_existing_file() {
         );
     }
 }
+
+#[test]
+fn write_atomic_accepts_a_long_file_name() {
+    let dir = TempDir::new("fs_atomic_long");
+    // 250 bytes, with a multi-byte character across any cut point.
+    for name in ["a".repeat(250), "я".repeat(125)] {
+        let file = dir.join(&name);
+        write_atomic(&file, b"data").unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"data");
+    }
+}
