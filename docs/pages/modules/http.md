@@ -24,7 +24,7 @@ use musutils::http::async_downloader::{AsyncDownloader, HashAlgo};
 All functions in this module go through a single `reqwest::Client` created lazily in a `OnceLock`:
 
 - connect timeout: 10 s
-- request timeout: 30 s
+- read timeout: 30 s without new data; a download has no limit on its total time
 - idle pool per host: 64 connections
 - idle timeout: 90 s
 
@@ -224,6 +224,7 @@ Runs a batch of downloads on a `tokio::task::JoinSet`, gated by a `tokio::sync::
 pub fn new(max_concurrent: usize, algo: HashAlgo) -> Self
 ```
 
+Creates a downloader with default `retries = 5`. `max_concurrent == 0` is clamped to `1`.
 
 ### `AsyncDownloader::with_retries`
 
