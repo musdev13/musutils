@@ -337,3 +337,16 @@ fn copy_dir_all_into_its_own_subdirectory_is_rejected() {
     assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
     assert!(!src.join("backup").exists());
 }
+
+#[cfg(unix)]
+#[test]
+fn copy_dir_all_can_be_repeated_over_symlinks() {
+    let dir = TempDir::new("fs_copy_relink");
+    let (src, dst) = (dir.join("src"), dir.join("dst"));
+    fs::create_dir_all(&src).unwrap();
+    fs::write(src.join("a.txt"), b"x").unwrap();
+    std::os::unix::fs::symlink("a.txt", src.join("link")).unwrap();
+    copy_dir_all(&src, &dst).unwrap();
+    copy_dir_all(&src, &dst).unwrap();
+    assert_eq!(fs::read_link(dst.join("link")).unwrap(), Path::new("a.txt"));
+}

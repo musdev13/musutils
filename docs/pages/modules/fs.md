@@ -47,7 +47,7 @@ assert_eq!(n, 5);
 pub fn copy_dir_all<P: AsRef<Path>, Q: AsRef<Path>>(from: P, to: Q) -> io::Result<()>
 ```
 
-Recursively copies `from` into `to`, creating `to` and its parents. Returns `ErrorKind::InvalidInput` if `to` is `from` or a directory inside it. Directories are recreated with `create_dir_all`, files are copied with `std::fs::copy`. Symlinks are followed (the `file_type()` of an entry describes the target).
+Recursively copies `from` into `to`, creating `to` and its parents. Returns `ErrorKind::InvalidInput` if `to` is `from` or a directory inside it. Directories are recreated with `create_dir_all`, files are copied with `std::fs::copy`. On Unix, symlinks are recreated as symlinks, replacing a file or link already at the destination; elsewhere the file they point to is copied.
 
 ```rust
 use musutils::fs::copy_dir_all;

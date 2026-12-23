@@ -25,6 +25,10 @@ pub fn copy_dir_all<P: AsRef<Path>, Q: AsRef<Path>>(from: P, to: Q) -> io::Resul
             #[cfg(unix)]
             {
                 let link_target = std::fs::read_link(entry.path())?;
+                // Files are overwritten, so an earlier link or file is too.
+                if std::fs::symlink_metadata(&target_path).is_ok_and(|meta| !meta.is_dir()) {
+                    std::fs::remove_file(&target_path)?;
+                }
                 std::os::unix::fs::symlink(link_target, target_path)?;
             }
             #[cfg(not(unix))]
