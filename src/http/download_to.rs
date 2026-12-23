@@ -60,14 +60,29 @@ pub(crate) fn parse_retry_after(headers: &reqwest::header::HeaderMap) -> Option<
 }
 
 pub async fn download_to(url: impl Into<String>, path: impl AsRef<Path>) -> Result<(), HttpError> {
-    let url = url.into();
-    let path = path.as_ref();
+    download_once(&url.into(), path.as_ref())
+        .await
+        .map_err(|(err, _)| err)
+}
 
-    let mut response = client().get(&url).send().await?;
+/// One attempt. A failure carries the delay the server asked for, if any.
+pub(crate) async fn download_once(
+    url: &str,
+    path: &Path,
+) -> Result<(), (HttpError, Option<Duration>)> {
+    let response = client()
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| (HttpError::Request(e), None))?;
     if !response.status().is_success() {
-        return Err(HttpError::Status(response.status().as_u16()));
+        let retry_after = parse_retry_after(response.headers());
+        return Err((HttpError::Status(response.status().as_u16()), retry_after));
     }
+    save_body(response, path).await.map_err(|e| (e, None))
+}
 
+async fn save_body(mut response: reqwest::Response, path: &Path) -> Result<(), HttpError> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {

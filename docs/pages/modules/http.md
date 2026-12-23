@@ -259,7 +259,7 @@ Message templates support:
 Task behavior:
 
 - `HashAlgo::Sha1` + `Some(hash)` → `download_to_sha1(url, path, hash, retries)`.
-- Otherwise → up to `retries + 1` attempts of `download_to`, with exponential backoff between attempts. Permanent errors (`is_permanent()`) abort the loop early.
+- Otherwise → up to `retries + 1` attempts of `download_to`, with exponential backoff between attempts, or the delay from a `Retry-After` header in seconds (at most 30 s). Permanent errors (`is_permanent()`) abort the loop early.
 
 On task completion, the downloader updates:
 

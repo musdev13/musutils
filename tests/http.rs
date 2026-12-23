@@ -522,3 +522,40 @@ fn dropped_download_to_leaves_no_temp_file() {
 fn dropped_checked_download_leaves_no_temp_file() {
     assert_dropped_download_leaves_nothing(Some(HELLO_SHA1));
 }
+
+/// Answers each connection with the next response, then reports when it arrived.
+fn serve_sequence(
+    responses: Vec<&'static str>,
+) -> (String, std::sync::mpsc::Receiver<std::time::Instant>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for response in responses {
+            let (mut stream, _) = listener.accept().unwrap();
+            tx.send(std::time::Instant::now()).unwrap();
+            let _ = stream.read(&mut [0; 8192]);
+            let _ = stream.write_all(response.as_bytes());
+        }
+    });
+    (url, rx)
+}
+
+#[tokio::test]
+async fn async_downloader_without_hash_honors_retry_after() {
+    let dir = TempDir::new("httpv2_retry_after");
+    let path = dir.join("f.bin");
+    let (url, arrivals) = serve_sequence(vec![
+        "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+    ]);
+    let mut dl = AsyncDownloader::new(1, HashAlgo::None).with_retries(1);
+    dl.push(url, path.clone(), None, None, None);
+    dl.join().await.unwrap();
+
+    let first = arrivals.recv().unwrap();
+    let second = arrivals.recv().unwrap();
+    assert!(second - first >= std::time::Duration::from_secs(1));
+    assert_eq!(fs::read(&path).unwrap(), b"ok");
+}

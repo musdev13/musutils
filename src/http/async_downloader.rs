@@ -6,7 +6,8 @@ use std::time::Duration;
 use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinSet;
 
-use super::{HttpError, download_to, download_to_sha1};
+use super::download_to::download_once;
+use super::{HttpError, download_to_sha1};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HashAlgo {
@@ -95,21 +96,21 @@ impl AsyncDownloader {
                     _ => {
                         let mut last: Option<HttpError> = None;
                         for attempt in 0..=retries {
-                            match download_to(url.clone(), path.clone()).await {
+                            match download_once(&url, &path).await {
                                 Ok(()) => {
                                     last = None;
                                     break;
                                 }
-                                Err(e) => {
+                                Err((e, retry_after)) => {
                                     if e.is_permanent() {
                                         return Err(e);
                                     }
                                     last = Some(e);
                                     if attempt < retries {
-                                        let backoff = Duration::from_millis(
-                                            200u64 * (1u64 << attempt.min(4)),
-                                        )
-                                        .min(Duration::from_secs(5));
+                                        let backoff = retry_after.unwrap_or_else(|| {
+                                            Duration::from_millis(200u64 * (1u64 << attempt.min(4)))
+                                                .min(Duration::from_secs(5))
+                                        });
                                         tokio::time::sleep(backoff).await;
                                     }
                                 }
