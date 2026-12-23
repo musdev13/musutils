@@ -459,3 +459,66 @@ async fn download_accepts_a_long_file_name() {
         .unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"hello");
 }
+
+/// A cancelled download must not leave a temporary file behind, even when the
+/// file is still waiting for tokio's blocking pool.
+fn assert_dropped_download_leaves_nothing(sha1: Option<&'static str>) {
+    use std::future::Future;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    let dir = TempDir::new("httpv2_drop");
+    let path = dir.join("f.bin");
+    let srv = spawn_http_server(HttpConfig::ok_bytes(b"hello".to_vec(), 1));
+
+    runtime.block_on(async {
+        // Occupies the only blocking thread until the returned sender is used.
+        let block = || {
+            let (tx, rx) = mpsc::channel::<()>();
+            let task = tokio::task::spawn_blocking(move || rx.recv());
+            (tx, task)
+        };
+        let drive = async |future: std::pin::Pin<&mut dyn Future<Output = ()>>| {
+            let _ = tokio::time::timeout(Duration::from_millis(300), future).await;
+        };
+        let download = async {
+            let _ = match sha1 {
+                Some(hash) => download_to_sha1(srv.url.clone(), &path, hash, 0).await,
+                None => download_to(srv.url.clone(), &path).await,
+            };
+        };
+        let mut download = Box::pin(download);
+
+        let (release_first, first) = block();
+        drive(download.as_mut()).await; // waits on create_dir_all
+        let (release_second, second) = block();
+        release_first.send(()).unwrap();
+        first.await.unwrap().unwrap();
+        drive(download.as_mut()).await; // past create_dir_all
+        drop(download);
+        release_second.send(()).unwrap();
+        second.await.unwrap().unwrap();
+        tokio::task::spawn_blocking(|| ()).await.unwrap(); // drain the queue
+    });
+
+    let left: Vec<_> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert!(left.is_empty(), "left behind: {left:?}");
+}
+
+#[test]
+fn dropped_download_to_leaves_no_temp_file() {
+    assert_dropped_download_leaves_nothing(None);
+}
+
+#[test]
+fn dropped_checked_download_leaves_no_temp_file() {
+    assert_dropped_download_leaves_nothing(Some(HELLO_SHA1));
+}

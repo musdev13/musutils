@@ -6,7 +6,7 @@ use tokio::io::AsyncWriteExt;
 
 use super::HttpError;
 use super::client::client;
-use super::download_to::{TempFileGuard, parse_retry_after, temp_path_for};
+use super::download_to::{TempFileGuard, create_temp, parse_retry_after, temp_path_for};
 
 async fn download_once<D: Digest>(
     url: &str,
@@ -34,9 +34,7 @@ async fn download_once<D: Digest>(
 
     let tmp_path = temp_path_for(path).map_err(|e| (e, None))?;
     let mut cleanup = TempFileGuard::new(tmp_path.clone());
-    let mut file = tokio::fs::File::create_new(&tmp_path)
-        .await
-        .map_err(|e| (HttpError::Io(e), None))?;
+    let mut file = create_temp(&tmp_path).map_err(|e| (HttpError::Io(e), None))?;
     let result = async {
         let mut hasher = D::new();
         while let Some(chunk) = response.chunk().await? {

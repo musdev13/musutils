@@ -46,6 +46,13 @@ pub(crate) fn temp_path_for(path: &Path) -> Result<PathBuf, HttpError> {
     Ok(path.with_file_name(tmp_name))
 }
 
+/// Creates the file on the calling thread. `tokio::fs` would do it on the
+/// blocking pool, where it can still happen after a cancelled download has
+/// already run its cleanup.
+pub(crate) fn create_temp(path: &Path) -> std::io::Result<tokio::fs::File> {
+    std::fs::File::create_new(path).map(tokio::fs::File::from_std)
+}
+
 pub(crate) fn parse_retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
     let val = headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?;
     let secs: u64 = val.trim().parse().ok()?;
@@ -69,7 +76,7 @@ pub async fn download_to(url: impl Into<String>, path: impl AsRef<Path>) -> Resu
 
     let tmp_path = temp_path_for(path)?;
     let mut cleanup = TempFileGuard::new(tmp_path.clone());
-    let mut file = tokio::fs::File::create_new(&tmp_path).await?;
+    let mut file = create_temp(&tmp_path)?;
     let write_res = async {
         while let Some(chunk) = response.chunk().await? {
             file.write_all(&chunk).await?;
