@@ -47,7 +47,7 @@ assert_eq!(n, 5);
 pub fn copy_dir_all<P: AsRef<Path>, Q: AsRef<Path>>(from: P, to: Q) -> io::Result<()>
 ```
 
-Recursively copies `from` into `to`, creating `to` and its parents. Directories are recreated with `create_dir_all`, files are copied with `std::fs::copy`. Symlinks are followed (the `file_type()` of an entry describes the target).
+Recursively copies `from` into `to`, creating `to` and its parents. Returns `ErrorKind::InvalidInput` if `to` is `from` or a directory inside it. Directories are recreated with `create_dir_all`, files are copied with `std::fs::copy`. On Unix, symlinks are recreated as symlinks, replacing a file or link already at the destination; elsewhere the file they point to is copied.
 
 ```rust
 use musutils::fs::copy_dir_all;
@@ -258,6 +258,7 @@ write_atomic("config.json", b"{\"k\":1}")?;
 
 **Notes:**
 
+- On Unix, replacing an existing file keeps its permission bits. A new file gets the default mode (or `0o600` with `write_atomic_private`).
 - Atomicity is per-file. Writing from multiple processes to the same path uses the process ID to separate temporary files, but there is no locking.
 - On Windows, `std::fs::rename` fails if the destination exists. In that case `write_atomic` returns the error after removing the temporary file — it does not fall back to `copy`/`remove`.
 

@@ -169,3 +169,14 @@ fn print_no_fields_smoke() {
 fn print_objects_smoke() {
     print_json_as_table(&[json!({"a": 1})]);
 }
+
+#[test]
+fn json_as_table_keeps_one_line_per_row() {
+    let data = vec![json!({"a\nb": "one\r\ntwo\tthree", "n": 1})];
+    let table = json_as_table(&data).unwrap();
+    // header, separator, one row, separator
+    assert_eq!(table.lines().count(), 4, "{table:?}");
+    assert!(!table.contains(['\r', '\t']));
+    let lines: Vec<_> = table.lines().collect();
+    assert_eq!(lines[0].chars().count(), lines[2].chars().count());
+}

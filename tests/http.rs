@@ -447,3 +447,115 @@ async fn sha2_downloads() {
     .unwrap();
     assert_eq!(fs::read(file).unwrap(), b"hello");
 }
+
+#[tokio::test]
+async fn download_accepts_a_long_file_name() {
+    let dir = TempDir::new("httpv2_long_name");
+    let path = dir.join(&"a".repeat(250));
+    let srv = spawn_http_server(HttpConfig::ok_bytes(b"hello".to_vec(), 2));
+    download_to(srv.url.clone(), &path).await.unwrap();
+    download_to_sha1(srv.url, &path, HELLO_SHA1, 0)
+        .await
+        .unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"hello");
+}
+
+/// A cancelled download must not leave a temporary file behind, even when the
+/// file is still waiting for tokio's blocking pool.
+fn assert_dropped_download_leaves_nothing(sha1: Option<&'static str>) {
+    use std::future::Future;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    let dir = TempDir::new("httpv2_drop");
+    let path = dir.join("f.bin");
+    let srv = spawn_http_server(HttpConfig::ok_bytes(b"hello".to_vec(), 1));
+
+    runtime.block_on(async {
+        // Occupies the only blocking thread until the returned sender is used.
+        let block = || {
+            let (tx, rx) = mpsc::channel::<()>();
+            let task = tokio::task::spawn_blocking(move || rx.recv());
+            (tx, task)
+        };
+        let drive = async |future: std::pin::Pin<&mut dyn Future<Output = ()>>| {
+            let _ = tokio::time::timeout(Duration::from_millis(300), future).await;
+        };
+        let download = async {
+            let _ = match sha1 {
+                Some(hash) => download_to_sha1(srv.url.clone(), &path, hash, 0).await,
+                None => download_to(srv.url.clone(), &path).await,
+            };
+        };
+        let mut download = Box::pin(download);
+
+        let (release_first, first) = block();
+        drive(download.as_mut()).await; // waits on create_dir_all
+        let (release_second, second) = block();
+        release_first.send(()).unwrap();
+        first.await.unwrap().unwrap();
+        drive(download.as_mut()).await; // past create_dir_all
+        drop(download);
+        release_second.send(()).unwrap();
+        second.await.unwrap().unwrap();
+        tokio::task::spawn_blocking(|| ()).await.unwrap(); // drain the queue
+    });
+
+    let left: Vec<_> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert!(left.is_empty(), "left behind: {left:?}");
+}
+
+#[test]
+fn dropped_download_to_leaves_no_temp_file() {
+    assert_dropped_download_leaves_nothing(None);
+}
+
+#[test]
+fn dropped_checked_download_leaves_no_temp_file() {
+    assert_dropped_download_leaves_nothing(Some(HELLO_SHA1));
+}
+
+/// Answers each connection with the next response, then reports when it arrived.
+fn serve_sequence(
+    responses: Vec<&'static str>,
+) -> (String, std::sync::mpsc::Receiver<std::time::Instant>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for response in responses {
+            let (mut stream, _) = listener.accept().unwrap();
+            tx.send(std::time::Instant::now()).unwrap();
+            let _ = stream.read(&mut [0; 8192]);
+            let _ = stream.write_all(response.as_bytes());
+        }
+    });
+    (url, rx)
+}
+
+#[tokio::test]
+async fn async_downloader_without_hash_honors_retry_after() {
+    let dir = TempDir::new("httpv2_retry_after");
+    let path = dir.join("f.bin");
+    let (url, arrivals) = serve_sequence(vec![
+        "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+    ]);
+    let mut dl = AsyncDownloader::new(1, HashAlgo::None).with_retries(1);
+    dl.push(url, path.clone(), None, None, None);
+    dl.join().await.unwrap();
+
+    let first = arrivals.recv().unwrap();
+    let second = arrivals.recv().unwrap();
+    assert!(second - first >= std::time::Duration::from_secs(1));
+    assert_eq!(fs::read(&path).unwrap(), b"ok");
+}

@@ -283,3 +283,70 @@ fn tilda_desir_alias_for_expand() {
 fn test_smoke() {
     musutils::fs::test();
 }
+
+#[cfg(unix)]
+#[test]
+fn write_atomic_keeps_the_mode_of_an_existing_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("fs_atomic_mode");
+    for mode in [0o600, 0o755] {
+        let file = dir.join(&format!("f{mode:o}"));
+        fs::write(&file, b"old").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
+        write_atomic(&file, b"new").unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"new");
+        assert_eq!(
+            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            mode
+        );
+    }
+}
+
+#[test]
+fn write_atomic_accepts_a_long_file_name() {
+    let dir = TempDir::new("fs_atomic_long");
+    // 250 bytes, with a multi-byte character across any cut point.
+    for name in ["a".repeat(250), "я".repeat(125)] {
+        let file = dir.join(&name);
+        write_atomic(&file, b"data").unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"data");
+    }
+}
+
+#[test]
+fn copy_dir_all_onto_itself_keeps_the_files() {
+    let dir = TempDir::new("fs_copy_self");
+    let src = dir.join("src");
+    fs::create_dir_all(src.join("sub")).unwrap();
+    fs::write(src.join("a.txt"), b"precious").unwrap();
+    for to in [src.clone(), src.join("sub").join(".."), src.join(".")] {
+        let err = copy_dir_all(&src, &to).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(fs::read(src.join("a.txt")).unwrap(), b"precious");
+    }
+}
+
+#[test]
+fn copy_dir_all_into_its_own_subdirectory_is_rejected() {
+    let dir = TempDir::new("fs_copy_nested");
+    let src = dir.join("src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(src.join("a.txt"), b"x").unwrap();
+    let to = src.join("backup").join("new");
+    let err = copy_dir_all(&src, &to).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(!src.join("backup").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn copy_dir_all_can_be_repeated_over_symlinks() {
+    let dir = TempDir::new("fs_copy_relink");
+    let (src, dst) = (dir.join("src"), dir.join("dst"));
+    fs::create_dir_all(&src).unwrap();
+    fs::write(src.join("a.txt"), b"x").unwrap();
+    std::os::unix::fs::symlink("a.txt", src.join("link")).unwrap();
+    copy_dir_all(&src, &dst).unwrap();
+    copy_dir_all(&src, &dst).unwrap();
+    assert_eq!(fs::read_link(dst.join("link")).unwrap(), Path::new("a.txt"));
+}

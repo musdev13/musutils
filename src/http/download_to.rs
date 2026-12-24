@@ -35,14 +35,22 @@ pub(crate) fn temp_path_for(path: &Path) -> Result<PathBuf, HttpError> {
             "path has no file name",
         ))
     })?;
+    // Keep the temporary name within the usual 255-byte limit.
+    let name = file_name.to_string_lossy();
+    let mut end = name.len().min(200);
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
     let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let tmp_name = format!(
-        ".{}.part-{}-{}",
-        file_name.to_string_lossy(),
-        std::process::id(),
-        seq
-    );
+    let tmp_name = format!(".{}.part-{}-{}", &name[..end], std::process::id(), seq);
     Ok(path.with_file_name(tmp_name))
+}
+
+/// Creates the file on the calling thread. `tokio::fs` would do it on the
+/// blocking pool, where it can still happen after a cancelled download has
+/// already run its cleanup.
+pub(crate) fn create_temp(path: &Path) -> std::io::Result<tokio::fs::File> {
+    std::fs::File::create_new(path).map(tokio::fs::File::from_std)
 }
 
 pub(crate) fn parse_retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
@@ -52,14 +60,29 @@ pub(crate) fn parse_retry_after(headers: &reqwest::header::HeaderMap) -> Option<
 }
 
 pub async fn download_to(url: impl Into<String>, path: impl AsRef<Path>) -> Result<(), HttpError> {
-    let url = url.into();
-    let path = path.as_ref();
+    download_once(&url.into(), path.as_ref())
+        .await
+        .map_err(|(err, _)| err)
+}
 
-    let mut response = client().get(&url).send().await?;
+/// One attempt. A failure carries the delay the server asked for, if any.
+pub(crate) async fn download_once(
+    url: &str,
+    path: &Path,
+) -> Result<(), (HttpError, Option<Duration>)> {
+    let response = client()
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| (HttpError::Request(e), None))?;
     if !response.status().is_success() {
-        return Err(HttpError::Status(response.status().as_u16()));
+        let retry_after = parse_retry_after(response.headers());
+        return Err((HttpError::Status(response.status().as_u16()), retry_after));
     }
+    save_body(response, path).await.map_err(|e| (e, None))
+}
 
+async fn save_body(mut response: reqwest::Response, path: &Path) -> Result<(), HttpError> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
@@ -68,7 +91,7 @@ pub async fn download_to(url: impl Into<String>, path: impl AsRef<Path>) -> Resu
 
     let tmp_path = temp_path_for(path)?;
     let mut cleanup = TempFileGuard::new(tmp_path.clone());
-    let mut file = tokio::fs::File::create_new(&tmp_path).await?;
+    let mut file = create_temp(&tmp_path)?;
     let write_res = async {
         while let Some(chunk) = response.chunk().await? {
             file.write_all(&chunk).await?;

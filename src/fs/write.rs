@@ -14,6 +14,16 @@ pub fn write<P: AsRef<Path>, C: AsRef<[u8]>>(path: P, content: C) -> io::Result<
     std::fs::write(path, content)
 }
 
+/// Shortens `name` so that a temporary file name built around it stays within
+/// the usual 255-byte limit.
+fn temp_stem(name: &str) -> &str {
+    let mut end = name.len().min(200);
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    &name[..end]
+}
+
 fn write_atomic_inner<P: AsRef<Path>, C: AsRef<[u8]>>(
     path: P,
     content: C,
@@ -33,7 +43,7 @@ fn write_atomic_inner<P: AsRef<Path>, C: AsRef<[u8]>>(
     let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     let tmp_name = format!(
         ".{}.tmp-{}-{}",
-        file_name.to_string_lossy(),
+        temp_stem(&file_name.to_string_lossy()),
         std::process::id(),
         seq
     );
@@ -49,8 +59,30 @@ fn write_atomic_inner<P: AsRef<Path>, C: AsRef<[u8]>>(
     #[cfg(not(unix))]
     let _ = private;
 
+    // The rename replaces the destination, so its mode has to be carried over.
+    #[cfg(unix)]
+    let kept = if private {
+        None
+    } else {
+        std::fs::metadata(path)
+            .ok()
+            .filter(|meta| meta.is_file())
+            .map(|meta| meta.permissions())
+    };
+    #[cfg(unix)]
+    if let Some(permissions) = &kept {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        options.mode(permissions.mode() & 0o777);
+    }
+
     let mut file = options.open(&tmp_path)?;
     let write_res = (|| -> io::Result<()> {
+        // Best effort, as some filesystems refuse chmod. The umask can only
+        // have made the temporary file more restrictive than the original.
+        #[cfg(unix)]
+        if let Some(permissions) = kept {
+            let _ = file.set_permissions(permissions);
+        }
         file.write_all(content.as_ref())?;
         file.sync_all()?;
         Ok(())
