@@ -15,7 +15,7 @@ No module is enabled by default. Enable only the modules your application uses:
 
 ```toml
 [dependencies]
-musutils = { version = "0.8", features = ["fs", "http", "os", "types", "vec"] }
+musutils = { version = "0.9", features = ["fs", "http", "os", "types", "vec"] }
 ```
 
 Because features are ordinary Cargo features, `cargo test --all-features` and `cargo clippy --all-targets --all-features -- -D warnings` check the complete API.
