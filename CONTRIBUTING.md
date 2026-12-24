@@ -10,15 +10,15 @@ Thanks for contributing to `musutils`. The crate has one public API per module. 
 - Update the MkDocs navigation when adding a documentation page.
 - Avoid adding compatibility aliases without a concrete downstream need.
 
-Run the full checks before submitting:
+While working, run only the checks for what you changed:
 
 ```sh
-cargo fmt --all
-cargo test --all-features
-cargo clippy --all-targets --all-features -- -D warnings
+make quick T=vec
 ```
 
-`make check` runs the test, formatting, and Clippy checks.
+It runs the format check, Clippy, and the tests matching `T`. Do not rerun checks that passed if the code has not changed since; on failure, fix and rerun only what failed.
+
+Run `make check` (all tests, formatting, and Clippy) once, at the end of the whole update or before a release.
 
 ## Вклад в проект
 
@@ -30,4 +30,4 @@ cargo clippy --all-targets --all-features -- -D warnings
 - При добавлении страницы документации обновляйте навигацию MkDocs.
 - Не добавляйте совместимые псевдонимы без конкретной необходимости в downstream-коде.
 
-Перед отправкой изменений выполните `cargo fmt --all`, `cargo test --all-features` и `cargo clippy --all-targets --all-features -- -D warnings`. Команда `make check` запускает эти проверки.
+Во время работы запускайте только проверки для изменённого: `make quick T=vec` (формат, Clippy и тесты, подходящие под `T`). Не повторяйте прошедшие проверки, если код с тех пор не менялся; при ошибке исправьте и перезапустите только упавшее. `make check` (все тесты, формат и Clippy) — один раз, в конце всей доработки или перед релизом.

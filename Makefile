@@ -1,6 +1,9 @@
-.PHONY: all test fmt fmt-check clippy lint check clean help
+.PHONY: all quick test fmt fmt-check clippy lint check clean help
 
 all: check
+
+quick:
+	@sh scripts/quick.sh "$(T)" $(F)
 
 test:
 	cargo test --all-features
@@ -23,6 +26,7 @@ clean:
 
 help:
 	@echo "Usage: make <target>"
+	@echo "  quick      fmt-check, Clippy and the tests matching T: make quick T=vec"
 	@echo "  test       Run all tests with all modules enabled"
 	@echo "  fmt        Format Rust code"
 	@echo "  fmt-check  Check Rust formatting"
