@@ -470,6 +470,14 @@ pub fn config_path(app_name: &str, file_name: &str) -> PathBuf
 
 `config_dir(app_name).join(file_name)`.
 
+#### `cache_dir`
+
+```rust
+pub fn cache_dir(app_name: &str) -> PathBuf
+```
+
+Returns the per-application cache directory, using `XDG_CACHE_HOME` on Linux when set, `~/Library/Caches` on macOS and `%LOCALAPPDATA%` on Windows.
+
 ### File-level helpers
 
 
