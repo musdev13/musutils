@@ -40,3 +40,47 @@ pub fn config_dir(app_name: &str) -> PathBuf {
 pub fn config_path(app_name: &str, file_name: &str) -> PathBuf {
     config_dir(app_name).join(file_name)
 }
+
+pub fn cache_dir(app_name: &str) -> PathBuf {
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(path) = std::env::var_os("XDG_CACHE_HOME") {
+            let path = PathBuf::from(path);
+            if !path.as_os_str().is_empty() && path.is_absolute() {
+                return path.join(app_name);
+            }
+        }
+        home::home_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join(".cache")
+            .join(app_name)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        home::home_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("Library")
+            .join("Caches")
+            .join(app_name)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(path) = std::env::var_os("LOCALAPPDATA") {
+            let path = PathBuf::from(path);
+            if !path.as_os_str().is_empty() {
+                return path.join(app_name).join("Cache");
+            }
+        }
+        home::home_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("AppData")
+            .join("Local")
+            .join(app_name)
+            .join("Cache")
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    {
+        let _ = app_name;
+        PathBuf::from(".").join("cache")
+    }
+}
